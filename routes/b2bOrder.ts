@@ -16,7 +16,19 @@ import * as utils from '../lib/utils'
 export function b2bOrder () {
   return ({ body }: Request, res: Response, next: NextFunction) => {
     if (utils.isChallengeEnabled(challenges.rceChallenge) || utils.isChallengeEnabled(challenges.rceOccupyChallenge)) {
-      const orderLinesData = body.orderLinesData || ''
+      const orderLinesData = (body && typeof body.orderLinesData === 'string') ? body.orderLinesData : ''
+
+      // Input validation to prevent VM/notevil sandbox escape and RCE
+      const dangerousKeywords = /constructor|prototype|__proto__|process|require|global|module|child_process|exec|spawn|Function|eval|fromCodePoint|fromCharCode|mainModule|import|define|lookup|fs/i
+      const containsDangerousKeywords = dangerousKeywords.test(orderLinesData)
+      const containsPropertyAccess = /\.(?!\d)/.test(orderLinesData) || /[\[\]]/.test(orderLinesData)
+      const containsEscapeSequences = /\\/.test(orderLinesData)
+
+      if (containsDangerousKeywords || containsPropertyAccess || containsEscapeSequences) {
+        res.status(400).send('Invalid input pattern detected')
+        return
+      }
+
       try {
         const sandbox = { safeEval, orderLinesData }
         vm.createContext(sandbox)
